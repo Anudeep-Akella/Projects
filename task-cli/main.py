@@ -31,6 +31,7 @@ updatedAt: The date and time when the task was last updated
 import os
 import json as js
 import argparse 
+from datetime import datetime as dt
 
 FILE = 'tasks.json'
 STATUSES = ('to-do','in-progress','done')
@@ -47,8 +48,34 @@ def load_file():
         except js.JSONDecodeError:
             return []
 
-def cmd_add():
-    pass
+def is_present(description):
+    for task in tasks:
+        if task[description]:
+            return True
+        
+def cmd_add(args):
+
+    if is_present(args.description):
+        return "Already Present"
+    
+    if len(tasks) == 0:
+        new_id = 1
+    else:
+        new_id = max(tasks['id'] for task in tasks)
+
+    new_task = {
+        'id': new_id,
+        'description':args.description,
+        'status': "to-do",
+        'createAt': dt.now().isoformat()
+    }
+    tasks.append(new_task)
+
+    with open(FILE,'w') as f:
+        js.dump(tasks,f,indent=4)
+
+    return f"New task was created with ID:{new_id}"
+    
 
 def cmd_update():
     pass
@@ -102,4 +129,5 @@ def build_parser():
     return parser
 
 args = build_parser().parse_args()
+tasks = load_file()
 args.func(args)
