@@ -1,6 +1,8 @@
-# A task tracker CLI application
+#!/usr/bin/env python3
 
 """
+Task Tracker Command line Application
+
 To do: 
 
 Add, Update, and Delete tasks
@@ -32,69 +34,119 @@ import os
 import json as js
 import argparse 
 from datetime import datetime as dt
+import sys
+from pathlib import Path
 
-FILE = 'tasks.json'
+FILE = Path.home() / '.tasks.json'
 STATUSES = ('to-do','in-progress','done')
 
-# ======================================================================================
-    # Functionalities
-# ======================================================================================
+#=====================================================================================
+# STORAGE FUNCTIONALITIES
+#=====================================================================================
+
 def load_file():
     if not os.path.exists(FILE):
         return []
-    with open(FILE,'r') as file:
-        try:
-            return js.load(file)
-        except js.JSONDecodeError:
-            return []
+    try:
+        with open(FILE,'r',encoding='utf-8') as file:
+            content = file.read().strip()
+            return js.loads(content) if content else []
+    except js.JSONDecodeError:
+        print(f"Error: {FILE} was corrupted or not valid JSON.")
+        sys.exit(1)
 
-def is_present(description):
-    for task in tasks:
-        if task[description]:
-            return True
-        
-def cmd_add(args):
+def find_task(tasks,task_id):
+    return next((t for t in tasks if t['id'] == task_id),None)
 
-    if is_present(args.description):
-        return "Already Present"
-    
-    if len(tasks) == 0:
-        new_id = 1
-    else:
-        new_id = max(tasks['id'] for task in tasks)
+def next_id(tasks):
+    return max((t['id'] for t in tasks),default=0) + 1
 
-    new_task = {
-        'id': new_id,
-        'description':args.description,
-        'status': "to-do",
-        'createAt': dt.now().isoformat()
-    }
-    tasks.append(new_task)
+def require_task(task,task_id):
+    task = find_task(task,task_id)
+    if task is None:
+        print("No such task")
+        sys.exit(1)
+    return task
 
-    with open(FILE,'w') as f:
+def save_tasks(tasks):
+    with open(FILE,'w',encoding='utf8') as f:
         js.dump(tasks,f,indent=4)
-
-    return f"New task was created with ID:{new_id}"
-    
-
-def cmd_update():
-    pass
-
-def cmd_delete():
-    pass
-
-def cmd_list():
-    pass
-
-def cmd_mark_in_progress():
-    pass
-
-def cmd_mark_done():
-    pass
 
 
 # ======================================================================================
-    # Commands
+    # COMMAND FUNCTIONS
+# ======================================================================================
+      
+def cmd_add(args):
+    tasks = load_file()
+    new_id = next_id(tasks)
+    tasks.append({
+        'id': new_id,
+        'task':args.description,
+        'status': "to-do",
+        'createdAt': dt.now().isoformat(),
+        'updatedAt':dt.now().isoformat()
+    })
+    save_tasks(tasks)
+    print(f"New task was created with ID:{new_id}")
+    
+
+def cmd_update(args):
+    tasks = load_file()
+    task = require_task(tasks,args.id)
+    task["task"] = args.description
+    task['updatedAt'] = dt.now().isoformat()
+    save_tasks(tasks)
+    print(f"Task with {args.id} was updated.")
+
+def cmd_delete(args):
+    tasks = load_file()
+    tasks = [t for t in tasks if t['id'] != args.id ]
+    save_tasks(tasks)
+    print(f"Task with {args.id} was deleted.")
+    
+def _mark(args,status):
+    tasks = load_file()
+    task = require_task(tasks,args.id)    
+    task['status'] = status
+    task['updatedAt'] = dt.now().isoformat()
+    save_tasks(tasks)
+    print(f"Task of {args.id} was marked as {status}")
+
+
+def cmd_mark_in_progress(args):
+    _mark(args,"in-progress")
+
+def cmd_mark_done(args):
+    _mark(args,'done')
+
+def cmd_list(args):
+    tasks = load_file()
+    if args.status:
+        tasks = [t for t in tasks if t['status'] == args.status]
+
+    if not tasks:
+        print("No tasks found.")
+        return
+
+    tasks = sorted(tasks, key=lambda t: t["id"])
+    id_w = max(len("ID"), max(len(str(t["id"])) for t in tasks))
+    status_w = max(len("STATUS"), max(len(t["status"]) for t in tasks))
+    task_w = max(len("TASK"), max(len(t["task"]) for t in tasks))
+
+    header = f"{'ID':<{id_w}}  {'STATUS':<{status_w}}  {'TASK':<{task_w}}  {'CREATED':<19}  UPDATED"
+    print(header)
+    print("-" * len(header))
+    for t in tasks:
+        print(
+            f"{t['id']:<{id_w}}  {t['status']:<{status_w}}  {t['task']:<{task_w}}  "
+            f"{t['createdAt']:<19}  {t['updatedAt']}"
+        )
+
+
+
+# ======================================================================================
+    # COMMANDS
 # ======================================================================================
 
 def build_parser():
@@ -128,6 +180,13 @@ def build_parser():
 
     return parser
 
-args = build_parser().parse_args()
-tasks = load_file()
-args.func(args)
+def main():
+
+    args = build_parser().parse_args()
+    try:
+        args.func(args)
+    except KeyboardInterrupt:
+        sys.exit(130)
+
+if __name__ == "__main__":
+    main()
